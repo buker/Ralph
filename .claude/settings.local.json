@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(go build:*)",
+      "Bash(./ralph:*)",
+      "Skill(tdd:write-tests)",
+      "Bash(go test:*)",
+      "WebSearch",
+      "WebFetch(domain:www.eesel.ai)",
+      "WebFetch(domain:medium.com)",
+      "Bash(make build:*)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "Bash(gh api:*)",
+      "Bash(go run:*)"
+    ]
+  },
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": [
+    "claude-flow@alpha",
+    "ruv-swarm",
+    "flow-nexus"
+  ]
+}
