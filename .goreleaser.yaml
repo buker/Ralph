@@ -65,16 +65,3 @@ release:
   prerelease: auto
   name_template: "v{{.Version}}"
 
-brews:
-  - repository:
-      owner: buker
-      name: homebrew-tap
-    directory: Formula
-    homepage: "https://github.com/buker/ralph"
-    description: "Ralph - A CLI tool"
-    license: "MIT"
-    skip_upload: auto
-    install: |
-      bin.install "ralph"
-    test: |
-      system "#{bin}/ralph", "--version"
