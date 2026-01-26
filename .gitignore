@@ -4,7 +4,7 @@ ralph
 *.dll
 *.so
 *.dylib
-
+.ralph
 # Test binary
 *.test
 

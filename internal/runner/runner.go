@@ -8,11 +8,44 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/buker/ralph/internal/config"
 )
+
+// cleanupOldLogs removes old log files, keeping only the most recent 'keep' files
+func cleanupOldLogs(logsDir string, keep int) {
+	entries, err := os.ReadDir(logsDir)
+	if err != nil {
+		return
+	}
+
+	// Filter for ralph log files
+	var logFiles []os.DirEntry
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasPrefix(entry.Name(), "ralph-") && strings.HasSuffix(entry.Name(), ".log") {
+			logFiles = append(logFiles, entry)
+		}
+	}
+
+	// If we have fewer than or equal to 'keep' files, nothing to do
+	if len(logFiles) <= keep {
+		return
+	}
+
+	// Sort by name (timestamps in name ensure chronological order)
+	sort.Slice(logFiles, func(i, j int) bool {
+		return logFiles[i].Name() < logFiles[j].Name()
+	})
+
+	// Delete oldest files, keeping the last 'keep' files
+	for i := 0; i < len(logFiles)-keep; i++ {
+		_ = os.Remove(filepath.Join(logsDir, logFiles[i].Name()))
+	}
+}
 
 // OutputLine represents a line of output from Claude
 type OutputLine struct {
@@ -38,6 +71,9 @@ func NewRunner() (*Runner, error) {
 	if err := os.MkdirAll(logsDir, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create logs directory: %w", err)
 	}
+
+	// Clean up old log files, keeping only the last 3
+	cleanupOldLogs(logsDir, 3)
 
 	// Create timestamped log file
 	timestamp := time.Now().Format("2006-01-02-150405")

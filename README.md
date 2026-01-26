@@ -1,6 +1,6 @@
 # Ralph - Automated Claude Code Task Runner
 
-Ralph is a TUI tool that runs Claude Code iteratively to complete tasks from a PRD file, with progress tracking, crash recovery, and real-time output streaming.
+Ralph is a TUI tool that runs Claude Code iteratively to complete tasks from a PRD file, with progress tracking, crash recovery, usage monitoring, and real-time output streaming.
 
 ## Installation
 
@@ -9,38 +9,68 @@ Build the binary:
 go build -o ralph
 ```
 
-## Usage
+## Commands
 
-### Start a New Run
+### Run
 
+Start a new run with the specified number of iterations:
 ```bash
 ./ralph run <iterations>
 ```
 
+**Flags:**
+- `--no-pause-on-limit` - Continue working when hitting usage limits instead of pausing
+
 **Example:**
 ```bash
 ./ralph run 20
+./ralph run 50 --no-pause-on-limit
 ```
 
-### Resume an Incomplete Run
+### Resume
 
-If Ralph was interrupted, you can resume:
+Resume from a previous incomplete run:
 ```bash
 ./ralph resume
+./ralph resume --no-pause-on-limit
 ```
 
-### Check Status
+### Status
 
-View current state without starting the TUI:
+View current state and configuration without starting the TUI:
 ```bash
 ./ralph status
 ```
 
-### Clean State
+### Clean
 
 Remove the state file to start fresh:
 ```bash
 ./ralph clean
+```
+
+### Generate
+
+Generate tasks from a plan file:
+```bash
+./ralph generate <plan-file>
+```
+
+Preview the prompt without executing:
+```bash
+./ralph generate dry-run <plan-file>
+```
+
+**Example:**
+```bash
+./ralph generate docs/plans/2026-01-21-feature-plan.md
+```
+
+### Version
+
+Show version information:
+```bash
+./ralph --version
 ```
 
 ## TUI Controls
@@ -48,9 +78,34 @@ Remove the state file to start fresh:
 | Key | Action |
 |-----|--------|
 | `q` | Quit (saves state) |
-| `p` | Pause execution |
-| `r` | Resume execution |
+| `p` | Pause after current iteration |
+| `r` | Resume / Cancel pending pause |
 | `Ctrl+C` | Force quit |
+
+## Configuration
+
+Ralph can be configured via a `ralph.yaml` file in the current directory:
+
+```yaml
+# File paths
+paths:
+  prompt: PROMPT.MD           # Prompt template for each iteration
+  prd: prd.json               # Task list file
+  state: ralph-state.json     # State file for crash recovery
+  logs: .ralph/logs/          # Directory for output logs
+  events: .ralph/events.jsonl # Claude hook events
+
+# Claude command template ({{prompt}} is replaced with actual prompt)
+command: "claude --dangerously-skip-permissions --verbose -p {{prompt}} --output-format stream-json"
+
+# Build/test commands (for future use)
+commands:
+  test: make test
+  lint: make lint
+  build: make build
+```
+
+All paths and commands have sensible defaults if no config file is present.
 
 ## Workflow
 
@@ -69,15 +124,13 @@ Create a detailed implementation plan for [your feature] and save it to docs/pla
 
 ### Step 2: Generate Tasks
 
-In a **new Claude Code session**, use the prompt from `PROMPT-DB.md` to generate tasks:
-
-1. Open `PROMPT-DB.md`
-2. Update the plan path to match your new plan file
-3. Run Claude Code with this prompt to generate tasks in `prd.json`
+Use the `generate` command to create tasks from your plan:
 
 ```bash
-claude -p "$(cat PROMPT-DB.md)"
+./ralph generate docs/plans/2026-01-21-my-feature.md
 ```
+
+This runs Claude to convert your plan into properly sized, dependency-aware tasks in `prd.json`.
 
 ### Step 3: Run Ralph
 
@@ -88,23 +141,38 @@ Once your `prd.json` is populated with tasks:
 ```
 
 This will:
-- Display a TUI with progress bar
+- Display a TUI with progress bar and usage stats
 - Show current task being executed
 - Stream Claude output in real-time
+- Track tool usage via hooks
+- Monitor 5-hour rolling usage limits
 - Save state for crash recovery
-- Log full output to `logs/ralph-*.log`
+- Log full output to `.ralph/logs/`
+
+## Usage Monitoring
+
+Ralph tracks Claude usage to help manage rate limits:
+
+- **5-hour rolling window**: Tracks tokens, cost, and messages
+- **Weekly rolling window**: Aggregate usage over 7 days
+- **Session cost**: Cost for the current Ralph run
+- **P90-based limits**: Learns from your usage history to estimate limits
+
+When the 5-hour limit is reached:
+- By default, Ralph pauses and waits for you to resume
+- Use `--no-pause-on-limit` to continue working through limits
 
 ## Files
 
 | File | Description |
 |------|-------------|
 | `ralph` | Go binary (built from source) |
-| `PROMPT.MD` | The prompt used for each iteration (task execution) |
-| `PROMPT-DB.MD` | Template prompt for generating tasks from a plan |
-| `prd.json` | Task list in JSON format (generated from plan) |
-| `activity.md` | Activity log updated after each task |
-| `ralph-state.json` | State file for crash recovery (auto-generated) |
-| `logs/` | Directory containing full Claude output logs |
+| `ralph.yaml` | Optional configuration file |
+| `PROMPT.MD` | The prompt used for each iteration |
+| `prd.json` | Task list in JSON format |
+| `ralph-state.json` | State file for crash recovery |
+| `.ralph/logs/` | Directory containing full Claude output logs |
+| `.ralph/events.jsonl` | Claude hook events (tool usage, sessions) |
 
 ## State File
 
@@ -136,14 +204,9 @@ go build -o ralph
 claude
 > "Create a plan for X feature, save to docs/plans/2026-01-21-my-feature.md"
 
-# 3. Generate tasks (new Claude session)
-# First edit PROMPT-DB.md to point to your plan
-claude -p "$(cat PROMPT-DB.md)"
+# 3. Generate tasks
+./ralph generate docs/plans/2026-01-21-my-feature.md
 
 # 4. Run Ralph
 ./ralph run 20
 ```
-
-## Legacy
-
-The original `ralph.sh` script is still available but deprecated. Use the Go binary for better UX and crash recovery.
