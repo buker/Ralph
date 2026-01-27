@@ -2,7 +2,6 @@ package config
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/spf13/viper"
@@ -10,11 +9,10 @@ import (
 
 const (
 	// Default values
-	defaultPromptPath = "PROMPT.MD"
+	defaultPromptPath   = "PROMPT.MD"
 	defaultPRDPath      = "prd.json"
 	defaultStatePath    = "ralph-state.json"
 	defaultLogsPath     = ".ralph/logs/"
-	defaultEventsPath   = ".ralph/events.jsonl"
 	defaultCommand      = "claude --dangerously-skip-permissions --verbose -p {{prompt}} --output-format stream-json"
 	defaultTestCommand  = "make test"
 	defaultLintCommand  = "make lint"
@@ -29,7 +27,6 @@ func Init() error {
 	viper.SetDefault("paths.prd", defaultPRDPath)
 	viper.SetDefault("paths.state", defaultStatePath)
 	viper.SetDefault("paths.logs", defaultLogsPath)
-	viper.SetDefault("paths.events", defaultEventsPath)
 	viper.SetDefault("command", defaultCommand)
 	viper.SetDefault("commands.test", defaultTestCommand)
 	viper.SetDefault("commands.lint", defaultLintCommand)
@@ -68,11 +65,6 @@ func GetLogsPath() string {
 	return viper.GetString("paths.logs")
 }
 
-// GetEventsPath returns the configured events file path.
-func GetEventsPath() string {
-	return viper.GetString("paths.events")
-}
-
 // GetCommand returns the configured Claude command template.
 func GetCommand() string {
 	return viper.GetString("command")
@@ -91,12 +83,6 @@ func GetLintCommand() string {
 // GetBuildCommand returns the configured build command.
 func GetBuildCommand() string {
 	return viper.GetString("commands.build")
-}
-
-
-// GetEventsDir returns the directory containing the events file.
-func GetEventsDir() string {
-	return filepath.Dir(GetEventsPath())
 }
 
 // BuildCommand builds the actual command by replacing {{prompt}} placeholder.
@@ -125,7 +111,6 @@ func BuildCommand(prompt string) []string {
 func EnsureDirectories() error {
 	dirs := []string{
 		GetLogsPath(),
-		GetEventsDir(),
 	}
 
 	for _, dir := range dirs {

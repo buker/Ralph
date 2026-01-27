@@ -66,11 +66,10 @@ type Model struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 
-	// Hooks watcher
-	hooksWatcher *hooks.Watcher
-	CurrentTool  string        // Currently executing tool (from hooks)
+	// Tool tracking (from log parsing)
+	CurrentTool  string        // Currently executing tool (from log parsing)
 	LastToolTime time.Time     // When the current tool started
-	RecentEvents []hooks.Event // Recent hook events for display
+	RecentEvents []hooks.Event // Recent events for display
 
 	// Window size
 	Width  int
@@ -154,17 +153,6 @@ type ErrorMsg struct {
 	Err error
 }
 
-// HookEventMsg carries a hook event from Claude
-type HookEventMsg struct {
-	Event hooks.Event
-}
-
-// HooksSetupMsg signals hooks have been set up
-type HooksSetupMsg struct {
-	Err     error
-	Watcher *hooks.Watcher
-}
-
 // LimitReachedMsg signals the usage limit has been reached
 type LimitReachedMsg struct{}
 
@@ -177,56 +165,25 @@ type UsageUpdatedMsg struct {
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
 		tickCmd(),
-		m.setupHooks(),
+		m.startFirstIteration(),
 	)
 }
 
-// setupHooks sets up Claude hooks and starts the event watcher
-func (m *Model) setupHooks() tea.Cmd {
+// startFirstIteration starts the first iteration
+func (m *Model) startFirstIteration() tea.Cmd {
 	return func() tea.Msg {
-		// Clear events from previous run
-		if err := hooks.ClearEvents(); err != nil {
-			return HooksSetupMsg{Err: err}
+		// Only increment for first iteration if this is a fresh start (not resuming)
+		if m.CurrentIter == 0 {
+			m.CurrentIter++
+			m.State.CurrentIteration = m.CurrentIter
+			_ = m.State.Save()
 		}
-
-		// Generate .claude/settings.json
-		if err := hooks.Setup(); err != nil {
-			return HooksSetupMsg{Err: err}
-		}
-
-		// Create and start the watcher
-		watcher, err := hooks.NewWatcher()
-		if err != nil {
-			return HooksSetupMsg{Err: err}
-		}
-
-		if err := watcher.Start(); err != nil {
-			return HooksSetupMsg{Err: err}
-		}
-
-		// Return watcher in message - must be set in Update handler
-		return HooksSetupMsg{Err: nil, Watcher: watcher}
+		return StartIterationMsg{}
 	}
 }
 
-// waitForHookEvent creates a command that waits for hook events
-func (m Model) waitForHookEvent() tea.Cmd {
-	if m.hooksWatcher == nil {
-		return nil
-	}
-
-	return func() tea.Msg {
-		select {
-		case event, ok := <-m.hooksWatcher.Events():
-			if !ok {
-				return nil
-			}
-			return HookEventMsg{Event: event}
-		case <-m.ctx.Done():
-			return nil
-		}
-	}
-}
+// StartIterationMsg signals we should start an iteration
+type StartIterationMsg struct{}
 
 // Commands
 
@@ -378,10 +335,6 @@ func (m *Model) cleanup() {
 	if m.runner != nil {
 		m.runner.Stop()
 		_ = m.runner.Close()
-	}
-	// Stop hooks watcher
-	if m.hooksWatcher != nil {
-		_ = m.hooksWatcher.Stop()
 	}
 	// Save final state
 	if m.State != nil {

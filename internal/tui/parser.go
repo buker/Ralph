@@ -175,6 +175,21 @@ func IsToolUseMessage(line string) (string, bool) {
 	return "", false
 }
 
+// IsToolEndMessage checks if the line indicates a tool use block has ended
+// This detects {"type": "content_block_stop", ...} messages in stream output
+func IsToolEndMessage(line string) bool {
+	var msg map[string]any
+	if err := json.Unmarshal([]byte(line), &msg); err != nil {
+		return false
+	}
+
+	if msgType, ok := msg["type"].(string); ok {
+		return msgType == "content_block_stop"
+	}
+
+	return false
+}
+
 // IsErrorMessage checks if the line is an error message
 func IsErrorMessage(line string) bool {
 	var msg map[string]any

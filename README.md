@@ -93,7 +93,6 @@ paths:
   prd: prd.json               # Task list file
   state: ralph-state.json     # State file for crash recovery
   logs: .ralph/logs/          # Directory for output logs
-  events: .ralph/events.jsonl # Claude hook events
 
 # Claude command template ({{prompt}} is replaced with actual prompt)
 command: "claude --dangerously-skip-permissions --verbose -p {{prompt}} --output-format stream-json"
@@ -172,7 +171,6 @@ When the 5-hour limit is reached:
 | `prd.json` | Task list in JSON format |
 | `ralph-state.json` | State file for crash recovery |
 | `.ralph/logs/` | Directory containing full Claude output logs |
-| `.ralph/events.jsonl` | Claude hook events (tool usage, sessions) |
 
 ## State File
 

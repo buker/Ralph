@@ -559,17 +559,11 @@ func (m Model) renderHookEvents(width int) string {
 			} else {
 				statusStr = hookEventFailStyle.Render("✗")
 			}
-			// Show duration if available
-			durationStr := ""
-			if event.DurationMs > 0 {
-				durationStr = fmt.Sprintf(" %dms", event.DurationMs)
-			}
-			eventLine = fmt.Sprintf("%s %s %s %s%s",
+			eventLine = fmt.Sprintf("%s %s %s %s",
 				hookEventTimeStyle.Render(timestamp),
 				labelStyle.Render("←"),
 				hookEventToolStyle.Render(toolName),
 				statusStr,
-				labelStyle.Render(durationStr),
 			)
 		case "Stop":
 			eventLine = fmt.Sprintf("%s %s",

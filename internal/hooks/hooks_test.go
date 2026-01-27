@@ -4,65 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
-
-func TestSetup(t *testing.T) {
-	// Create a temp home directory for testing
-	tmpHome, err := os.MkdirTemp("", "ralph-test-home")
-	if err != nil {
-		t.Fatalf("Failed to create temp home: %v", err)
-	}
-	defer func() { _ = os.RemoveAll(tmpHome) }()
-
-	// Override home directory for the test
-	origHome := os.Getenv("HOME")
-	_ = os.Setenv("HOME", tmpHome)
-	defer func() { _ = os.Setenv("HOME", origHome) }()
-
-	// Create temp events directory
-	tmpEvents, err := os.MkdirTemp("", "ralph-test-events")
-	if err != nil {
-		t.Fatalf("Failed to create temp events dir: %v", err)
-	}
-	defer func() { _ = os.RemoveAll(tmpEvents) }()
-
-	// Create a mock existing settings.json with other hooks
-	claudeDir := filepath.Join(tmpHome, ".claude")
-	if err := os.MkdirAll(claudeDir, 0755); err != nil {
-		t.Fatalf("Failed to create .claude dir: %v", err)
-	}
-
-	existingSettings := Settings{
-		"permissions": map[string]interface{}{
-			"allow": []string{},
-		},
-		"hooks": map[string]interface{}{
-			"Stop": []interface{}{
-				map[string]interface{}{
-					"hooks": []interface{}{
-						map[string]interface{}{
-							"type":    "command",
-							"command": "echo 'existing hook'",
-						},
-					},
-				},
-			},
-		},
-	}
-
-	data, _ := json.MarshalIndent(existingSettings, "", "  ")
-	settingsPath := filepath.Join(claudeDir, "settings.json")
-	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
-		t.Fatalf("Failed to write existing settings: %v", err)
-	}
-
-	// Run setup (this will use the test's HOME)
-	// Note: This will fail because config.GetEventsPath() isn't mocked
-	// This is a basic structure test
-	t.Log("Test structure validated - full integration test requires running ralph")
-}
 
 func TestIsRalphHook(t *testing.T) {
 	tests := []struct {
@@ -109,22 +52,84 @@ func TestFilterOutRalphHooks(t *testing.T) {
 	}
 }
 
-func TestBuildEventCommand(t *testing.T) {
-	cmd := buildEventCommand("PreToolUse", true)
-	if !isRalphHook(cmd) {
-		t.Error("Built command should be identifiable as ralph hook")
+func TestRemoveSettings(t *testing.T) {
+	// Create a temp home directory for testing
+	tmpHome, err := os.MkdirTemp("", "ralph-test-home")
+	if err != nil {
+		t.Fatalf("Failed to create temp home: %v", err)
 	}
-	// Verify it uses $PWD for global compatibility
-	if !strings.Contains(cmd, "$PWD") {
-		t.Error("Built command should use $PWD for global hook compatibility")
-	}
-	// Verify it parses tool_name from stdin JSON
-	if !strings.Contains(cmd, "jq") {
-		t.Error("Built command should use jq to parse stdin JSON")
+	defer func() { _ = os.RemoveAll(tmpHome) }()
+
+	// Override home directory for the test
+	origHome := os.Getenv("HOME")
+	_ = os.Setenv("HOME", tmpHome)
+	defer func() { _ = os.Setenv("HOME", origHome) }()
+
+	// Create a mock settings.json with Ralph hooks
+	claudeDir := filepath.Join(tmpHome, ".claude")
+	if err := os.MkdirAll(claudeDir, 0755); err != nil {
+		t.Fatalf("Failed to create .claude dir: %v", err)
 	}
 
-	cmdNoTool := buildEventCommand("SessionStart", false)
-	if !isRalphHook(cmdNoTool) {
-		t.Error("Built command without tool should be identifiable as ralph hook")
+	existingSettings := Settings{
+		"permissions": map[string]interface{}{
+			"allow": []string{},
+		},
+		"hooks": map[string]interface{}{
+			"Stop": []interface{}{
+				map[string]interface{}{
+					"hooks": []interface{}{
+						map[string]interface{}{
+							"type":    "command",
+							"command": "echo 'keep this'",
+						},
+					},
+				},
+				map[string]interface{}{
+					"hooks": []interface{}{
+						map[string]interface{}{
+							"type":    "command",
+							"command": "# ralph-event-hook; echo 'remove this'",
+						},
+					},
+				},
+			},
+		},
+	}
+
+	data, _ := json.MarshalIndent(existingSettings, "", "  ")
+	settingsPath := filepath.Join(claudeDir, "settings.json")
+	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
+		t.Fatalf("Failed to write existing settings: %v", err)
+	}
+
+	// Run RemoveSettings
+	if err := RemoveSettings(); err != nil {
+		t.Fatalf("RemoveSettings failed: %v", err)
+	}
+
+	// Verify Ralph hooks were removed
+	updatedData, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("Failed to read updated settings: %v", err)
+	}
+
+	var updatedSettings Settings
+	if err := json.Unmarshal(updatedData, &updatedSettings); err != nil {
+		t.Fatalf("Failed to parse updated settings: %v", err)
+	}
+
+	hooksSection, ok := updatedSettings["hooks"].(map[string]interface{})
+	if !ok {
+		t.Fatal("Expected hooks section in settings")
+	}
+
+	stopRules, ok := hooksSection["Stop"].([]interface{})
+	if !ok {
+		t.Fatal("Expected Stop hook rules")
+	}
+
+	if len(stopRules) != 1 {
+		t.Errorf("Expected 1 Stop rule after RemoveSettings, got %d", len(stopRules))
 	}
 }

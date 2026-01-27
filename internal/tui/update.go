@@ -34,17 +34,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if text, ok := ParseClaudeOutput(msg.Line); ok && text != "" {
 				m.addParsedMessage(text)
 			}
-			// Try to parse tool use from log output (this is where tool names come from)
+			// Try to parse tool use start from log output
 			if toolName, ok := IsToolUseMessage(msg.Line); ok && toolName != "" {
 				m.CurrentTool = toolName
 				m.LastToolTime = msg.Timestamp
-				// Create a synthetic event for the UI since hooks don't have tool names
+				// Create PreToolUse event from log parsing
 				event := hooks.Event{
 					Timestamp: msg.Timestamp,
 					Type:      hooks.EventPreToolUse,
 					Tool:      toolName,
 				}
 				m.addRecentEvent(event)
+			}
+			// Detect tool end from content_block_stop
+			if IsToolEndMessage(msg.Line) && m.CurrentTool != "" {
+				event := hooks.Event{
+					Timestamp: msg.Timestamp,
+					Type:      hooks.EventPostToolUse,
+					Tool:      m.CurrentTool,
+					Success:   true,
+				}
+				m.addRecentEvent(event)
+				m.CurrentTool = ""
 			}
 			// Try to parse usage/token info
 			if usage, ok := ParseUsageInfo(msg.Line); ok {
@@ -75,37 +86,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		_ = m.State.Save()
 		return m, nil
 
-	case HooksSetupMsg:
-		if msg.Err != nil {
-			// Non-fatal: continue without hooks
-			m.addOutputLine("[hooks] Setup failed: " + msg.Err.Error())
-			m.addParsedMessage("[Hooks] Setup failed: " + msg.Err.Error())
-		} else {
-			// Store the watcher on the model
-			m.hooksWatcher = msg.Watcher
-			m.addParsedMessage("[Hooks] Ready - watching for Claude tool events")
-		}
-		// Only increment for first iteration if this is a fresh start (not resuming)
-		// When resuming, CurrentIter is already set to the iteration we were on
-		if m.CurrentIter == 0 {
-			m.CurrentIter++
-			m.State.CurrentIteration = m.CurrentIter
-			_ = m.State.Save()
-		}
-
-		// Hooks set up successfully, start iteration and hook event listener
-		if msg.Err != nil {
-			return m, m.startIterationWithoutIncrement()
-		}
-		return m, tea.Batch(
-			m.startIterationWithoutIncrement(),
-			m.waitForHookEvent(),
-		)
-
-	case HookEventMsg:
-		m.handleHookEvent(msg.Event)
-		// Hook events are shown in the Events panel, no need to duplicate in Claude Messages
-		return m, m.waitForHookEvent()
+	case StartIterationMsg:
+		// Start the first iteration
+		return m, m.startIterationWithoutIncrement()
 
 	case UsageUpdatedMsg:
 		m.Usage = msg.Usage
@@ -135,27 +118,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
-}
-
-// handleHookEvent processes a hook event from Claude
-func (m *Model) handleHookEvent(event hooks.Event) {
-	switch event.Type {
-	case hooks.EventSessionStart:
-		m.addRecentEvent(event)
-		m.addOutputLine("[hooks] Session started")
-	case hooks.EventPreToolUse:
-		// Skip PreToolUse from hooks - we get tool names from log output instead
-		// The hooks don't have tool names, so we rely on log parsing
-	case hooks.EventPostToolUse:
-		// Add PostToolUse event with the current tool name (from log parsing)
-		event.Tool = m.CurrentTool
-		event.Success = true // Assume success if we got here
-		m.addRecentEvent(event)
-		m.CurrentTool = ""
-	case hooks.EventStop:
-		m.addRecentEvent(event)
-		m.addOutputLine("[hooks] Claude stopped")
-	}
 }
 
 // handleKeyPress processes keyboard input

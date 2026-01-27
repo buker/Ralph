@@ -1,6 +1,6 @@
 ## Task Generation Prompt
 
-Load the plan from `{{planFile}}` and generate tasks in the
+Load the plan from docs/plans/2026-01-26-fix-organization-signup.md and generate tasks in the
 prd.json format.
 
 ### Task Requirements
@@ -25,10 +25,10 @@ prd.json format.
   ],
   "passes": false
 }
-
+```
 Sizing Guidelines
 
 - Too big: "Create full organization settings page"
 - Right size: "Add logo display to OrganizationSettings Details card"
 - Steps: 2-4 per task max
-```
+

@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/buker/ralph/internal/config"
 )
 
 const (
@@ -15,18 +13,6 @@ const (
 	// ralphHookMarker is used to identify Ralph-managed hooks in the settings
 	ralphHookMarker = "ralph-event-hook"
 )
-
-// Hook represents a single hook configuration
-type Hook struct {
-	Type    string `json:"type"`
-	Command string `json:"command"`
-}
-
-// HookRule represents a hook rule with optional matcher
-type HookRule struct {
-	Matcher string `json:"matcher,omitempty"`
-	Hooks   []Hook `json:"hooks"`
-}
 
 // Settings represents the ~/.claude/settings.json structure
 // Using map for flexibility to preserve unknown fields
@@ -117,140 +103,6 @@ func filterOutRalphHooks(rules []interface{}) []interface{} {
 		}
 	}
 	return filtered
-}
-
-// Setup merges Ralph hooks into ~/.claude/settings.json while preserving existing hooks
-// Hooks use $PWD so they work globally for any project
-func Setup() error {
-	// Ensure local events directory exists for the current project
-	eventsDir := config.GetEventsDir()
-	if err := os.MkdirAll(eventsDir, 0755); err != nil {
-		return fmt.Errorf("failed to create events directory: %w", err)
-	}
-
-	settingsPath, err := getGlobalSettingsPath()
-	if err != nil {
-		return err
-	}
-
-	// Load existing settings
-	settings, err := loadSettings(settingsPath)
-	if err != nil {
-		return fmt.Errorf("failed to load existing settings: %w", err)
-	}
-
-	// Get or create hooks section
-	hooksSection, ok := settings["hooks"].(map[string]interface{})
-	if !ok {
-		hooksSection = make(map[string]interface{})
-	}
-
-	// Define Ralph's hooks (use $PWD so they work for any project)
-	ralphHooks := map[string]HookRule{
-		"SessionStart": {
-			Hooks: []Hook{{
-				Type:    "command",
-				Command: buildEventCommand("SessionStart", false),
-			}},
-		},
-		"PreToolUse": {
-			Matcher: "Bash|Edit|Write|Read|MultiEdit|Glob|Grep|Task",
-			Hooks: []Hook{{
-				Type:    "command",
-				Command: buildEventCommand("PreToolUse", true),
-			}},
-		},
-		"PostToolUse": {
-			Matcher: "Bash|Edit|Write|Read|MultiEdit|Glob|Grep|Task",
-			Hooks: []Hook{{
-				Type:    "command",
-				Command: buildEventCommand("PostToolUse", true),
-			}},
-		},
-		"Stop": {
-			Hooks: []Hook{{
-				Type:    "command",
-				Command: buildEventCommand("Stop", false),
-			}},
-		},
-	}
-
-	// Merge Ralph hooks into each hook type
-	for hookType, ralphRule := range ralphHooks {
-		existingRules, _ := hooksSection[hookType].([]interface{})
-
-		// Filter out any existing Ralph hooks first
-		existingRules = filterOutRalphHooks(existingRules)
-
-		// Convert Ralph rule to map for JSON
-		ralphRuleMap := map[string]interface{}{
-			"hooks": []interface{}{
-				map[string]interface{}{
-					"type":    ralphRule.Hooks[0].Type,
-					"command": ralphRule.Hooks[0].Command,
-				},
-			},
-		}
-		if ralphRule.Matcher != "" {
-			ralphRuleMap["matcher"] = ralphRule.Matcher
-		}
-
-		// Append Ralph's hook rule
-		existingRules = append(existingRules, ralphRuleMap)
-		hooksSection[hookType] = existingRules
-	}
-
-	settings["hooks"] = hooksSection
-
-	if err := saveSettings(settingsPath, settings); err != nil {
-		return fmt.Errorf("failed to save settings: %w", err)
-	}
-
-	return nil
-}
-
-// buildEventCommand creates a shell command to write an event to the events file
-// Uses $PWD so hooks work globally for any project where Claude is running
-// Includes ralphHookMarker for identification (as trailing comment)
-// Claude Code passes hook data via stdin as JSON, so we parse it with jq
-func buildEventCommand(eventType string, includeTool bool) string {
-	// Use $PWD so events go to the current project's .ralph directory
-	// mkdir -p ensures the directory exists before writing
-	eventsPath := `"$PWD/.ralph/events.jsonl"`
-	mkdirCmd := `mkdir -p "$PWD/.ralph"`
-	// Marker goes at END as trailing comment (not at start, which would comment out the whole line!)
-	marker := fmt.Sprintf(" # %s", ralphHookMarker)
-
-	if includeTool {
-		// Read tool_name from stdin JSON using jq
-		// Claude Code passes: {"tool_name": "...", "tool_input": {...}}
-		return fmt.Sprintf(
-			`%s && TOOL=$(cat | jq -r '.tool_name // empty') && echo '{"ts":"'$(date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ)'","event":"%s","tool":"'"$TOOL"'"}' >> %s%s`,
-			mkdirCmd, eventType, eventsPath, marker,
-		)
-	}
-	return fmt.Sprintf(
-		`%s && echo '{"ts":"'$(date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ)'","event":"%s"}' >> %s%s`,
-		mkdirCmd, eventType, eventsPath, marker,
-	)
-}
-
-// ClearEvents truncates the events file for a new run
-func ClearEvents() error {
-	eventsPath := config.GetEventsPath()
-
-	// Ensure events directory exists
-	eventsDir := filepath.Dir(eventsPath)
-	if err := os.MkdirAll(eventsDir, 0755); err != nil {
-		return fmt.Errorf("failed to create events directory: %w", err)
-	}
-
-	// Truncate or create the events file
-	f, err := os.Create(eventsPath)
-	if err != nil {
-		return fmt.Errorf("failed to clear events file: %w", err)
-	}
-	return f.Close()
 }
 
 // GetSettingsPath returns the path to ~/.claude/settings.json
